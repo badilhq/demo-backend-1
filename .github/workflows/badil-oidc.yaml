@@ -1,0 +1,64 @@
+# badil testbed (_local/infra/setup.sh): the oidc checks suite dispatches it.
+name: badil OIDC
+
+on:
+  workflow_dispatch:
+    inputs:
+      badil_ref:
+        description: Git ref of badilhq/badil to build the CLI from
+        required: true
+      server:
+        description: Base URL of badil
+        required: true
+      pr:
+        description: PR of this repository whose preview to wait for
+        required: true
+      other_repo:
+        description: A catalog repository other than this one
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  oidc:
+    runs-on: ubuntu-24.04
+    env:
+      SERVER: ${{ inputs.server }}
+      PR: ${{ inputs.pr }}
+      OTHER_REPO: ${{ inputs.other_repo }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: badilhq/badil
+          ref: ${{ inputs.badil_ref }}
+          path: badil
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: badil/go.mod
+          cache-dependency-path: badil/go.sum
+
+      - name: Build badil
+        working-directory: badil
+        run: go build -o "$RUNNER_TEMP/badil" ./cmd/badil
+
+      - name: badil list
+        run: |
+          echo OIDC-LIST-BEGIN
+          "$RUNNER_TEMP/badil" list --json --server "$SERVER"
+          echo
+          echo OIDC-LIST-END
+
+      - name: badil wait on this repository's PR
+        run: |
+          "$RUNNER_TEMP/badil" wait --server "$SERVER" --repo badilhq/demo-backend-1 --pr "$PR" --timeout 5m
+
+      - name: badil wait on another repository's PR
+        run: |
+          code=0
+          "$RUNNER_TEMP/badil" wait --server "$SERVER" --repo "$OTHER_REPO" --pr 1 --timeout 30s || code=$?
+          echo "OIDC-OTHER-REPO-EXIT=$code"
+          [ "$code" -eq 3 ]
